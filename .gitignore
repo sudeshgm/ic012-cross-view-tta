@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+*.pth
+*.pt
+*.npz
+*.tar.gz
+*.mp4
+*.png
+*.jpg
+data_raw/
