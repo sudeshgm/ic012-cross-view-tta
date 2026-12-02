@@ -1,6 +1,6 @@
 # Pre-registration: cross-view cycle-consistency test-time adaptation (CV-TTA) of CoTracker3
 
-**DRAFT. Not frozen.** The draft becomes binding only through a freeze commit that records this file's SHA-256 (`PREP_STEPS.md`, step 2). After the freeze the file is never edited; a real gap is handled only by a dated entry in `PREREG_ADDENDA.md`, committed before the step it affects.
+After the freeze the file is never edited; a real gap is handled only by a dated entry in `PREREG_ADDENDA.md`, committed before the step it affects.
 
 ## 1. Claim
 On multi-view videos with known cameras, a few unsupervised gradient steps of a cross-view cycle-consistency loss, applied per sequence to CoTracker3, improve its tracking by a field-meaningful margin, and the gain comes from the cross-view geometry rather than from adaptation alone or from post-hoc triangulation.
