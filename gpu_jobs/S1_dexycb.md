@@ -8,8 +8,8 @@ export WORK=/path/to/scratch/ic012_work      # large scratch disk, see disk need
 export OUT=/path/to/outputs/ic012_out_S1      # empty; only this is copied back
 git clone "$REPO_URL" ic012_repo   # REPO_URL: the public repository that holds this file
 cd ic012_repo
-git checkout 3ce4d1c3de67bf73338d51e0afb3435c13e68f25
-git rev-parse HEAD                            # must print 3ce4d1c3de67bf73338d51e0afb3435c13e68f25
+git checkout 24a22cdddbe971174ce65666a204fcedb6a37544
+git rev-parse HEAD                            # must print 24a22cdddbe971174ce65666a204fcedb6a37544
 nvidia-smi --query-gpu=name,memory.total --format=csv
 df -h "$(dirname "$WORK")"
 ```
@@ -17,7 +17,7 @@ df -h "$(dirname "$WORK")"
 ## Pins (verified by the script; a mismatch stops it)
 | Item | Pin |
 |---|---|
-| This repository | `3ce4d1c3de67bf73338d51e0afb3435c13e68f25` |
+| This repository | `24a22cdddbe971174ce65666a204fcedb6a37544` |
 | MV-TAP code (loaders, view samplers, `eval_batch`) | github.com/cvlab-kaist/MV-TAP `b248aea43dd04c79679563abb44bb6bd914e1224` |
 | CoTracker3 code | github.com/facebookresearch/co-tracker `82e02e8029753ad4ef13cf06be7f4fc5facdda4d` (torch.hub, local checkout) |
 | CoTracker3 weights | Hugging Face `facebook/cotracker3` revision `bf55ea50d4390e1820a267f131cd6587240fb2c5`, `scaled_offline.pth` (SHA-256 recorded) |
@@ -30,11 +30,11 @@ The script clones the two code repositories into `$WORK`, downloads the weights 
 ```bash
 python scripts/gpu_ic012.py --session S1 --work "$WORK" --out "$OUT" --arm-e 2>&1 | tail -n 200
 ```
-Budget: 4.5 T4-hours, enforced by the script from its own start; expected about 2.6 h. Do not pass `--steps` or `--n-adapt` unless a dated `PREREG_ADDENDA.md` entry at the commit used says so (the script refuses otherwise). `--arm-e` is optional (released MV-TAP weights from a shared-drive link, inference only, run after all other arms; if the fetch fails the session continues and records arm E as not run).
+Budget: 4.5 T4-hours, enforced by the script from its own start; expected about 2.6 h. Do not pass `--steps` or `--n-adapt` unless a dated `PREREG_ADDENDA.md` entry at the commit used says so (the script refuses unless a line `REDUCTION: S = <S>, N = <N>` for exactly those values is in `PREREG_ADDENDA.md` at that commit). `--arm-e` is optional (released MV-TAP weights from a shared-drive link, inference only, run after all other arms; if the fetch fails the session continues and records arm E as not run).
 
 ## What it does
 1. Pins, weights, the DexYCB archive (size and SHA-256), extraction, view sampling.
-2. Load all 10 sequences (`torch.manual_seed(0)` before each); G1 and G2. On failure: `status: INVALID`, stop.
+2. Select sequences (addendum A1.2; Panoptic: the six listed ids), load all 10 sequences (`torch.manual_seed(0)` before each); G1 and G2. On failure: `status: INVALID`, stop.
 3. A0 and B on every sequence; then G3 (A0 AJ 38.9 +/- 3.0, A0 OA 75.1 +/- 4.0, B AJ 37.8 +/- 3.0). On failure: `status: INVALID`, stop (no adaptation runs).
 4. Per sequence: C, then D (and D+tri), each 50 Adam steps from the restored public weights (hash checked before and after), 24-frame windows, one view graph in memory at a time; the per-sequence JSON is rewritten after each arm.
 5. Optional arm E on every sequence.

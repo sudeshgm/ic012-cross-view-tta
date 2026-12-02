@@ -8,8 +8,8 @@ export WORK=/path/to/scratch/ic012_work      # large scratch disk, see disk need
 export OUT=/path/to/outputs/ic012_out_S0      # empty; only this is copied back
 git clone "$REPO_URL" ic012_repo   # REPO_URL: the public repository that holds this file
 cd ic012_repo
-git checkout 3ce4d1c3de67bf73338d51e0afb3435c13e68f25
-git rev-parse HEAD                            # must print 3ce4d1c3de67bf73338d51e0afb3435c13e68f25
+git checkout 24a22cdddbe971174ce65666a204fcedb6a37544
+git rev-parse HEAD                            # must print 24a22cdddbe971174ce65666a204fcedb6a37544
 nvidia-smi --query-gpu=name,memory.total --format=csv
 df -h "$(dirname "$WORK")"
 ```
@@ -17,7 +17,7 @@ df -h "$(dirname "$WORK")"
 ## Pins (verified by the script; a mismatch stops it)
 | Item | Pin |
 |---|---|
-| This repository | `3ce4d1c3de67bf73338d51e0afb3435c13e68f25` |
+| This repository | `24a22cdddbe971174ce65666a204fcedb6a37544` |
 | MV-TAP code (loaders, view samplers, `eval_batch`) | github.com/cvlab-kaist/MV-TAP `b248aea43dd04c79679563abb44bb6bd914e1224` |
 | CoTracker3 code | github.com/facebookresearch/co-tracker `82e02e8029753ad4ef13cf06be7f4fc5facdda4d` (torch.hub, local checkout) |
 | CoTracker3 weights | Hugging Face `facebook/cotracker3` revision `bf55ea50d4390e1820a267f131cd6587240fb2c5`, `scaled_offline.pth` (SHA-256 recorded) |
@@ -30,15 +30,15 @@ The script clones the two code repositories into `$WORK`, downloads the weights 
 ```bash
 python scripts/gpu_ic012.py --session S0 --work "$WORK" --out "$OUT" 2>&1 | tail -n 200
 ```
-Budget: 1.0 T4-hour, enforced by the script from its own start (download included). Expected about 0.6 h (download 1.2 GB + 7.7 GB and extraction dominate).
+Budget: 1.0 T4-hour, enforced by the script from its own start (download included). Expected about 0.7 h (download 1.2 GB + 7.7 GB and extraction dominate).
 
 ## What it does
 1. Pins, weights, both archives (size and SHA-256 = gate G1 archive part), extraction, view sampling.
-2. Both datasets: load all sequences; G1 (10 DexYCB, 6 Panoptic sequences, shapes, no NaN) and G2 (camera convention, median reprojection < 3 px) with the per-sequence values.
-3. DexYCB: A0 and B on all 10 sequences, G3 values. Panoptic: A0 and B on sequence 0 (full-length T = 150 inference test, peak memory).
+2. Both datasets: sequence selection (Panoptic: the six listed ids, else the first six sorted ids; addendum A1.2) and load; G1 (10 DexYCB, 6 Panoptic sequences, found/selected/loader ids recorded, shapes, no NaN) and G2 (camera convention, median reprojection < 3 px) with the per-sequence values.
+3. DexYCB: A0 and B on all 10 sequences, G3 values. Panoptic: A0 and B on all 6 selected sequences (full-length T = 150 inference test, peak memory), G4 value.
 4. On sequence 0 of each dataset: 3 adaptation steps of C and of D at N = 256 and 1 step of each at N = 128 (seconds per step, peak memory); weights restored and hash-checked after each.
-5. Queries-only coverage of the pre-registered step plans for every sequence (`schedule_coverage`).
-6. Projection of S1 + S2 hours and the reduction-rule choice (`projection`).
+5. `schedule_coverage` for every sequence: slots from benchmark queries, from A0 positions and grid fillers, and the number of steps expected to update (addendum A1.1).
+6. Projection of S1 + S2 hours and the reduction-rule choice, total <= 8.0 h and each session <= 4.5 h (`projection`).
 
 ## Expected outputs in `$OUT`
 - `results_smoke.json`: per dataset `G1`, `G2`, `G3` (DexYCB), A0/B records, `timing` (C, D step seconds and peak GB at N = 256 and 128), `schedule_coverage`, and top-level `projection` (choice, total hours).
