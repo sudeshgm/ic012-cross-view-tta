@@ -166,18 +166,88 @@ def test_smoke_and_projection(tmp_path):
     assert "G3" in sm["datasets"]["dexycb"] and len(sm["datasets"]["dexycb"]["timing"]["C"]["step_s_256"]) == 3
     assert len(sm["datasets"]["panoptic"]["timing"]["D"]["step_s_128"]) == 1
     assert sm["projection"]["choice"] == "S50_N256"
-    cov = sm["datasets"]["panoptic"]["schedule_coverage"][0]
-    assert cov["steps"] == 2 and len(cov["windows"]) == 2
+    assert len(sm["datasets"]["panoptic"]["schedule_coverage"]) == 1 and "G4" in sm["datasets"]["panoptic"]
+    cov = sm["datasets"]["dexycb"]["schedule_coverage"]
+    assert len(cov) == 2 and all(c["steps"] == 2 for c in cov)
 
 
-def _smoke(step):
-    t = dict(step_s_256=[step] * 3, step_s_128=[step / 2])
-    return dict(timing=dict(C=t, D=t), A0_B_seq_s=[10.0], load_s=0.0)
+def _smoke(c, d=None, a=10.0):
+    d = c if d is None else d
+    return dict(timing=dict(C=dict(step_s_256=[c] * 3, step_s_128=[c / 2]), D=dict(step_s_256=[d] * 3, step_s_128=[d / 2])),
+                A0_B_seq_s=[a], load_s=0.0)
 
 
-@pytest.mark.parametrize("step,choice", [(10.0, "S50_N256"), (20.0, "S40_N256"), (25.0, "S30_N256"),
-                                         (35.0, "S20_N256"), (60.0, "S20_N128")])
-def test_reduction_rule(monkeypatch, step, choice):
+def _proj(monkeypatch, dex, pan):
     monkeypatch.setattr(session, "N_SEQ", {"dexycb": 10, "panoptic": 6})
-    p = session.projection({"datasets": {"dexycb": _smoke(step), "panoptic": _smoke(step)}}, {})
+    return session.projection({"datasets": {"dexycb": dex, "panoptic": pan}}, {})
+
+
+@pytest.mark.parametrize("step,choice", [(10.0, "S50_N256"), (19.0, "S40_N256"), (25.0, "S30_N256"),
+                                         (35.0, "S20_N256"), (60.0, "S20_N128")])
+def test_reduction_rule_total(monkeypatch, step, choice):
+    p = _proj(monkeypatch, _smoke(step), _smoke(step))
     assert p["choice"] == choice
+
+
+def test_reduction_rule_single_session_over_4_5_h_reduces_even_if_total_ok(monkeypatch):
+    p = _proj(monkeypatch, _smoke(17.0), _smoke(1.0))  # DexYCB alone ~4.7 h at S = 50, total far below 8 h
+    r50 = p["S50_N256"]
+    assert r50["total_h"] < 8.0 and r50["per_session_h"]["dexycb"] > 4.5 and not r50["within_limits"]
+    assert p["choice"] == "S40_N256" and p["S40_N256"]["per_session_h"]["dexycb"] <= 4.5
+
+
+def test_reduction_rule_panoptic_session_over_limit(monkeypatch):
+    p = _proj(monkeypatch, _smoke(1.0), _smoke(30.0))  # Panoptic alone ~5 h at S = 50
+    assert p["S50_N256"]["per_session_h"]["panoptic"] > 4.5 and p["S50_N256"]["total_h"] < 8.0
+    assert p["choice"] != "S50_N256"
+
+
+def test_reduction_rule_total_over_8_h_with_sessions_ok(monkeypatch):
+    p = _proj(monkeypatch, _smoke(15.0), _smoke(26.0))
+    r = p["S50_N256"]
+    assert max(r["per_session_h"].values()) <= 4.5 and r["total_h"] > 8.0 and not r["within_limits"]
+    assert p["choice"] == "S40_N256" and p["choice_within_limits"]
+
+
+def test_reduction_rule_boundaries_are_inclusive(monkeypatch):
+    # dexycb: 10 * (50 * 2c + 3 * 10) / 3600 = 4.5 h exactly
+    c = (4.5 * 3600 / 10 - 30) / 100
+    p = _proj(monkeypatch, _smoke(c), _smoke(0.0))
+    assert abs(p["S50_N256"]["per_session_h"]["dexycb"] - 4.5) < 1e-9 and p["choice"] == "S50_N256"
+
+
+def test_nothing_fits_falls_back_to_s20_n128_and_flags(monkeypatch):
+    p = _proj(monkeypatch, _smoke(500.0), _smoke(500.0))
+    assert p["choice"] == "S20_N128" and not p["choice_within_limits"]
+
+
+def test_addendum_allows_only_listed_reduction():
+    txt = "A1 text mentions steps 40, 30, 20 and S = 40 in prose\nREDUCTION: S = 30, N = 256\n"
+    assert session.addendum_allows(txt, 50, 256)
+    assert session.addendum_allows(txt, 30, 256)
+    assert not session.addendum_allows(txt, 40, 256)
+    assert not session.addendum_allows(txt, 30, 128)
+    assert not session.addendum_allows("", 20, 128)
+
+
+def test_a1_addendum_in_repo_has_no_reduction_line_yet():
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    txt = open(os.path.join(root, "PREREG_ADDENDA.md")).read()
+    assert "A1 (2 December 2026)" in txt
+    assert not any(l.startswith("REDUCTION:") for l in txt.splitlines())
+
+
+def test_coverage_is_reported_per_sequence_and_g1_selection_recorded(tmp_path):
+    ctx = make_ctx(tmp_path, {"dexycb": Loader(2, 26)})
+    ctx.selections = {"dexycb": gates.select_sequences("dexycb", ["a", "b"])}
+    ctx.selections["dexycb"]["selected"] = ["synth0", "synth1"]
+    meta = {}
+    session.run_full(ctx, "S1", meta)
+    for i in range(2):
+        rec = json.load(open(tmp_path / f"results_dexycb_{i:02d}.json"))
+        cov = rec["schedule_coverage"]
+        assert cov["steps"] == 2 and len(cov["windows"]) == 2
+        assert cov["mean_slots_benchmark_in_window"] + cov["mean_slots_from_a0"] + cov["mean_slots_grid_filler"] == pytest.approx(32)
+    g = json.load(open(tmp_path / "results_gates_dexycb.json"))["G1"]
+    assert g["loader_ids"] == ["synth0", "synth1"] and g["selection"]["selected"] == ["synth0", "synth1"]

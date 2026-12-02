@@ -14,7 +14,7 @@ def _adapt(T, kind, steps=3):
     track = Tracker(model, "cpu", in_hw=(32, 32))
     inp = adaptation_inputs(b)
     P = proj_matrices(inp["intrinsic"][:, 0], inp["extrinsic"][:, 0], True)
-    plans = make_schedule(inp["query_points"], T, steps, 64, seed=1000, size=64)
+    plans = make_schedule(inp["query_points"], T, steps, 64, seed=1000, base_tracks=b["_uv"].float(), size=64)
     r = adapt_sequence(model, track, inp, P, kind, plans)
     return model, r
 

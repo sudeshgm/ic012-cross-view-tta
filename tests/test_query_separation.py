@@ -38,12 +38,13 @@ class Poisoned(dict):
 
 
 def _run(batch, kind):
+    base = torch.zeros(4, batch["video"].shape[1], batch["query_points"].shape[1], 2)
     model = GraphCountingModel()
     track = Tracker(model, "cpu", in_hw=(32, 32))
     inputs = adaptation_inputs(batch)
     T = inputs["video"].shape[1]
     P = proj_matrices(inputs["intrinsic"][:, 0], inputs["extrinsic"][:, 0], True)
-    plans = make_schedule(inputs["query_points"], T, 2, 32, seed=1000)
+    plans = make_schedule(inputs["query_points"], T, 2, 32, seed=1000, base_tracks=base)
     return adapt_sequence(model, track, inputs, P, kind, plans)
 
 

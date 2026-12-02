@@ -65,3 +65,42 @@ def test_sha256sums_roundtrip(tmp_path):
     (d / "results_a.json").write_text("{}")
     ok, bad = check_sha256sums(str(d))
     assert not ok and bad == ["results_a.json"]
+
+
+def test_panoptic_selection_listed_ids_exact():
+    found = sorted(list(gates.PANOPTIC_IDS) + ["extra1", "extra2", "aaa"])
+    sel = gates.select_sequences("panoptic", found)
+    assert sel["ok"] and sel["method"] == "listed" and sel["selected"] == sorted(gates.PANOPTIC_IDS)
+    assert sel["found"] == found
+
+
+def test_panoptic_selection_sorted_fallback_and_too_few():
+    found = [f"s{i}" for i in range(10)]
+    sel = gates.select_sequences("panoptic", found[::-1])
+    assert sel["ok"] and sel["method"] == "sorted_fallback" and sel["selected"] == found[:6]
+    # five of the six listed ids plus nothing else: fewer than 6 directories -> fail
+    assert not gates.select_sequences("panoptic", list(gates.PANOPTIC_IDS[:5]))["ok"]
+    # six directories, one listed id missing: fallback to the sorted six (all of them)
+    six = list(gates.PANOPTIC_IDS[:5]) + ["other"]
+    sel = gates.select_sequences("panoptic", six)
+    assert sel["ok"] and sel["method"] == "sorted_fallback" and sel["selected"] == sorted(six)
+
+
+def test_dexycb_selection_needs_exactly_ten():
+    assert gates.select_sequences("dexycb", [f"d{i}" for i in range(10)])["ok"]
+    assert not gates.select_sequences("dexycb", [f"d{i}" for i in range(9)])["ok"]
+    assert not gates.select_sequences("dexycb", [f"d{i}" for i in range(11)])["ok"]
+
+
+def test_g1_checks_exact_list():
+    name, size, sha = gates.ARCHIVES["panoptic"]
+    arch = {"size": size, "sha256": sha}
+    sel = gates.select_sequences("panoptic", list(gates.PANOPTIC_IDS) + ["zzz"])
+    good = [dict(gates.g1_sequence(make_batch(T=5, N=10)), seq_name=i) for i in sel["selected"]]
+    g = gates.g1_dataset(arch, good, "panoptic", sel)
+    assert g["ok"] and g["loader_ids"] == sel["selected"] and g["selection"]["method"] == "listed"
+    wrong = [dict(x) for x in good]
+    wrong[0]["seq_name"] = "zzz"  # loader found a different sequence than the listed one
+    assert not gates.g1_dataset(arch, wrong, "panoptic", sel)["ok"]
+    assert not gates.g1_dataset(arch, good, "panoptic", dict(sel, ok=False))["ok"]
+    assert not gates.g1_dataset(arch, good[:5], "panoptic", sel)["ok"]

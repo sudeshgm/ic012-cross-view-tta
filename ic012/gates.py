@@ -7,6 +7,8 @@ import torch
 from .geometry import proj_matrices, triangulate, project
 
 EXPECTED_SEQS = {"dexycb": 10, "panoptic": 6}
+# Addendum A1.2: the six sequences of the MVTracker release (scripts/panoptic_studio_preprocessing.py).
+PANOPTIC_IDS = ("basketball", "boxes", "football", "juggle", "softball", "tennis")
 ARCHIVES = {
     "dexycb": ("dex-ycb-multiview.tar.gz", 1232721722, "acfa2da23c6638b6a4871f001945d3e5eeaae2788f8b2bf2a3cb9db2d4b9105b"),
     "panoptic": ("panoptic-multiview.tar.gz", 7743808833, "a62a52010f679f942902083b8ecdd98fcf127ec2def4cb5074117252df0c86a8"),
@@ -30,15 +32,33 @@ def g1_sequence(batch, n_views=4):
     ok = (V == n_views and tuple(v.shape[2:]) == (3, 256, 256) and tr.shape[:2] == (V, T) and tr.shape[-1] == 2
           and tuple(vis.shape) == tuple(tr.shape[:3]) and q.shape[0] == V and q.shape[1] == tr.shape[2]
           and not bool(torch.isnan(v).any()))
-    return dict(ok=bool(ok), V=int(V), T=int(T), N=int(tr.shape[2]), video_nan=bool(torch.isnan(v).any()))
+    return dict(ok=bool(ok), seq_name=str(batch.get("seq_name")), V=int(V), T=int(T), N=int(tr.shape[2]), video_nan=bool(torch.isnan(v).any()))
 
 
-def g1_dataset(archive_check, seq_checks, dataset):
+def select_sequences(dataset, found):
+    """Addendum A1.2. found: directory names after view sampling. Returns dict(ok, method, found, selected)."""
+    found = sorted(found)
+    if dataset == "panoptic":
+        if all(i in found for i in PANOPTIC_IDS):
+            sel, method = sorted(PANOPTIC_IDS), "listed"
+        else:
+            sel, method = found[:EXPECTED_SEQS["panoptic"]], "sorted_fallback"
+        return dict(ok=len(sel) == EXPECTED_SEQS["panoptic"], method=method, found=found, selected=sel)
+    return dict(ok=len(found) == EXPECTED_SEQS[dataset], method="all", found=found, selected=found)
+
+
+def g1_dataset(archive_check, seq_checks, dataset, selection=None):
+    """Archive size and SHA-256, sequence count, loader ids equal to the selected ids, per-sequence checks."""
     name, size, sha = ARCHIVES[dataset]
     a_ok = archive_check.get("size") == size and archive_check.get("sha256") == sha
+    ids = [s.get("seq_name") for s in seq_checks]
     n_ok = len(seq_checks) == EXPECTED_SEQS[dataset]
-    return dict(ok=bool(a_ok and n_ok and all(s["ok"] for s in seq_checks)), archive_ok=bool(a_ok),
-                n_seqs=len(seq_checks), expected=EXPECTED_SEQS[dataset])
+    sel_ok = True
+    if selection is not None:
+        sel_ok = bool(selection["ok"]) and ids == list(selection["selected"])
+    return dict(ok=bool(a_ok and n_ok and sel_ok and all(s["ok"] for s in seq_checks)), archive_ok=bool(a_ok),
+                n_seqs=len(seq_checks), expected=EXPECTED_SEQS[dataset], loader_ids=ids,
+                selection=selection)
 
 
 def reproj_error(K, E, gt, vis, w2c, min_views=2):

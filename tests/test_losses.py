@@ -9,7 +9,7 @@ from synth import make_batch, GTTracker
 def _setup(T=24, noise_view=None):
     b = make_batch(T=T, N=40, occlude=False)
     P = proj_matrices(b["intrinsic"][:, 0], b["extrinsic"][:, 0], True)
-    plan = make_schedule(b["query_points"], T, 1, 64, seed=1000)[0]
+    plan = make_schedule(b["query_points"], T, 1, 64, seed=1000, base_tracks=b["trajectory"])[0]
     s, W = plan["start"], plan["W"]
     vids = b["video"][:, s:s + W]
     tracker = GTTracker(b["trajectory"], noise_view=noise_view)

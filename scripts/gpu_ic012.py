@@ -79,8 +79,8 @@ def main():
         meta["repo_dirty"] = bool(sh(f"git -C {REPO} status --porcelain --untracked-files=no").stdout.strip())
         if args.steps != session.STEPS or args.n_adapt != session.N_ADAPT:
             addenda = open(os.path.join(REPO, "PREREG_ADDENDA.md")).read()
-            if f"S = {args.steps}" not in addenda:
-                raise RuntimeError("non-default S/N requires a dated PREREG_ADDENDA.md entry at this commit")
+            if not session.addendum_allows(addenda, args.steps, args.n_adapt):
+                raise RuntimeError("non-default S/N requires a 'REDUCTION: S = .., N = ..' line in PREREG_ADDENDA.md")
         sh(f"{sys.executable} -m pip install -q mediapy imageio einops huggingface_hub" + (" gdown" if args.arm_e else ""))
 
         # code pins
@@ -105,6 +105,7 @@ def main():
 
         # data (G1 archive part)
         roots = {}
+        selections = {}
         for ds in SESSION_DATASETS[args.session]:
             t = time.time()
             fname, size, sha = gates.ARCHIVES[ds]
@@ -129,7 +130,22 @@ def main():
             fps = os.path.join(dst_root, ds + "_fps4")
             if not os.path.isdir(fps):
                 sh(f"cd {mvt} && {sys.executable} {SAMPLER[ds]} --method fps --num-views 4 --src {raw} --dst {fps}")
-            roots[ds] = fps
+            found = sorted(d_ for d_ in os.listdir(fps) if os.path.isdir(os.path.join(fps, d_)))
+            sel = gates.select_sequences(ds, found)
+            selections[ds] = sel
+            log(ds, "sequences found", found, "selected", sel["selected"], sel["method"])
+            if not sel["ok"]:
+                meta["status"] = "INVALID"
+                meta["invalid_gate"] = "G1"
+                meta["selection"] = selections
+                raise SystemExit(0)
+            seldir = os.path.join(dst_root, ds + "_selected")
+            os.makedirs(seldir, exist_ok=True)
+            for sid in sel["selected"]:
+                link = os.path.join(seldir, sid)
+                if not os.path.islink(link):
+                    os.symlink(os.path.abspath(os.path.join(fps, sid)), link)
+            roots[ds] = seldir
             meta["n_raw_seqs"] = {**meta.get("n_raw_seqs", {}), ds: count_seqs(raw, MARKER[ds])}
             meta["fetch_s"][ds] = time.time() - t
             log(ds, "ready", roots[ds], f"{meta['fetch_s'][ds]:.0f}s")
@@ -163,6 +179,7 @@ def main():
         if "panoptic" in roots:
             loaders["panoptic"] = Panoptic(roots["panoptic"], num_points=300)
         meta["n_loader_seqs"] = {k: len(v) for k, v in loaders.items()}
+        meta["selection"] = selections
 
         arm_e = None
         if args.arm_e and args.session in ("S1", "S2"):
@@ -179,7 +196,7 @@ def main():
         ctx = session.Ctx(model=model, track=Tracker(model, "cuda", amp=True), eval_batch=eval_batch, loaders=loaders,
                           out_dir=args.out, log=log, budget=Budget(cap_h * 3600, t0=T0), device="cuda",
                           scaler_factory=lambda: torch.amp.GradScaler("cuda"),
-                          archive_checks={ds: meta["archives"][ds] for ds in roots}, arm_e=arm_e,
+                          archive_checks={ds: meta["archives"][ds] for ds in roots}, selections=selections, arm_e=arm_e,
                           steps=args.steps, n_adapt=args.n_adapt, mem_reset=mem_reset, mem_peak=mem_peak)
         if args.session == "S0":
             session.run_smoke(ctx, meta)
