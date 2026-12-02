@@ -28,6 +28,10 @@ Metric: Average Jaccard (AJ) on the real multi-view benchmarks DexYCB (10 sequen
 - `PREP_STEPS.md`: pinned data, code and models, environment, ordered run steps.
 - `GATES.md`: validity gates (a gate failure means the run is invalid, never a KILL).
 - `LAUNCH_PACKET.md`: one-page summary, compute plan with per-session budgets, CPU-stage and GPU-stage outline.
+- `ic012/`: geometry (camera convention, weighted DLT, projection), window and query schedule, losses C and D, adaptation, gates, bootstrap, decision rule, session logic.
+- `scripts/gpu_ic012.py`: one GPU session (S0 smoke, S1 DexYCB, S2 Panoptic); `scripts/decide_ic012.py`: applies the decision rule to the session outputs.
+- `tests/`: CPU unit tests on synthetic cameras and fake trackers (`python -m pytest`).
+- `gpu_jobs/`: self-contained GPU job specifications.
 
 ## Data, weights and licences
 Dataset files, frames, model weights and any file derived from them are **not** in this repository: only our code, fixed id lists, and summary numbers. CoTracker3 weights and code are CC-BY-NC 4.0; the benchmark archives come from the MVTracker release (the DexYCB and CMU Panoptic Studio licences apply: research use only). All use here is non-commercial research.
