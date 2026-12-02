@@ -6,8 +6,8 @@ Purpose: check data, cameras and the baseline before any full session, and measu
 ```bash
 export WORK=/path/to/scratch/ic012_work      # large scratch disk, see disk needs above
 export OUT=/path/to/outputs/ic012_out_S0      # empty; only this is copied back
-git clone https://github.com/sudeshgm/ic012-cross-view-tta.git ic012
-cd ic012
+git clone "$REPO_URL" ic012_repo   # REPO_URL: the public repository that holds this file
+cd ic012_repo
 git checkout 3ce4d1c3de67bf73338d51e0afb3435c13e68f25
 git rev-parse HEAD                            # must print 3ce4d1c3de67bf73338d51e0afb3435c13e68f25
 nvidia-smi --query-gpu=name,memory.total --format=csv
