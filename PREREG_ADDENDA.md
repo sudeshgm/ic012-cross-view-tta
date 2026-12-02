@@ -1,3 +1,23 @@
 # Pre-registration addenda
 
 Dated entries only, each committed before the step it affects. None yet.
+
+## A1 (2 December 2026): adaptation queries, Panoptic sequence list, per-session reduction
+
+Committed before the code that implements it and before any GPU session. It changes no arm, no threshold (5 AJ, 2 AJ, interval rule), no dataset and no budget. `PREREG.md` is not edited; where this entry and section 4 or 11 of `PREREG.md` differ on the three points below, this entry governs. Smoke outputs (S0) are used only for gates, timing and coverage, never for a decision.
+
+**A1.1 Adaptation queries outside the window.** The rule "adaptation queries are the benchmark points whose query time lies inside the window" is replaced by the following, for arms C and D alike (so both adapt on the same points; arm B involves no adaptation).
+- Candidates: benchmark points whose query time is below T in at least one view. Per step, in the same generator order as before (window start, permutation of the candidates, permutation of the 16 x 16 grid), the first N = 256 candidates are selected.
+- Slot of a selected point in view v: if its benchmark query time in v lies inside the window, the benchmark query (time relative to the window start, x, y); if its query time in v is before or after the window, a query at relative time 0 whose position is the position at the window's first frame of the arm A0 track of that point in v (the unadapted public-weights tracker, already computed for the arm A0 evaluation on the same benchmark queries); if the point is never visible in v (query time T), a grid filler. Remaining slots up to N are grid fillers as before. No ground-truth track or visibility is read.
+- Arm A0 is run on every sequence of a session before any adaptation, so the plans are computed after the A0 pass; a plan depends only on the sequence index seed, the benchmark queries and the A0 tracks, and is identical for C and D (hash saved).
+- Coverage: for every sequence the number of slots from benchmark queries, from A0 positions and from grid fillers per view, and the number of steps expected to produce an update under the A0 tracks (a proxy using A0 visibility), are written as `schedule_coverage` in the per-sequence output and in the smoke output. They change no setting.
+- A sequence on which an adapted arm makes no weight update (every step skipped) fails G6, so the run is INVALID, as written in `GATES.md`.
+
+**A1.2 Panoptic sequence list.** Panoptic stays at 6 sequences. The six sequences of the MVTracker release (the release used by the MV-TAP 4-view evaluation) are listed in `scripts/panoptic_studio_preprocessing.py` of github.com/ethz-vlg/mvtracker as `sequences = ["basketball", "boxes", "football", "juggle", "softball", "tennis"]`. Their directory names inside the archive could not be checked without downloading it. Rule, fixed now:
+- Found ids = names of the sequence directories after view sampling, sorted.
+- If all six names above are among them, the selected ids are exactly these six (any other directory is ignored); otherwise, if at least six directories exist, the selected ids are the first six found ids in sorted order; with fewer than six directories G1 fails. The method used (`listed` or `sorted_fallback`), the found ids and the selected ids are recorded in G1.
+- The loader is run on a folder that contains only the selected sequences (symbolic links), so the sequence index is the position in the sorted selected ids (seeds 1000 + index as before). G1 passes for Panoptic only if the loader sequences equal the selected ids, there are exactly six, and the other G1 checks hold. DexYCB is unchanged: exactly 10 sequences, ids recorded.
+
+**A1.3 Reduction rule, per session.** The reduction rule of section 9 is applied to the sessions as well as to the total: the smoke projection (formula of section 11) is reduced if the total of both sessions exceeds 8.0 hours or if either session alone exceeds 4.5 hours. Order unchanged: the largest S among 40, 30, 20 (N = 256) for which the total is at most 8.0 hours and each session at most 4.5 hours; if S = 20 still exceeds either limit, N = 128 with S = 20. The same S and N apply to every adapted arm and to both datasets. The choice is recorded as a later addendum, before S1, in a line of the form `REDUCTION: S = <S>, N = <N>`; the GPU script runs non-default settings only if such a line for those values exists in `PREREG_ADDENDA.md` at the commit it runs from.
+
+**A1.4 Smoke scope.** In S0, A0 and B also run on all six Panoptic sequences (not only the first), to report the Panoptic G4 value and the coverage of every sequence. S0 is still limited to 1.0 T4-hour.
