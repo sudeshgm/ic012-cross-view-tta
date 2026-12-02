@@ -1,0 +1,5 @@
+PREREG.md frozen
+commit: 8f2af7a97833032be7bd1ce0cd08ccf73248c2e3
+sha256(PREREG.md): 96b6ec1ad55466601b0946ad8942b7445e9abab2ee501d9ee666aa326026c3e5
+date: 2026-12-02
+After this commit PREREG.md is never edited; gaps go to PREREG_ADDENDA.md as dated entries committed before the step they affect.
