@@ -15,6 +15,7 @@ from . import gates
 from .adapt import adapt_sequence, adaptation_inputs, state_hash, weight_l2_diff
 from .budget import Budget, BudgetStop
 from .losses import d_targets, C_VIS_THR
+from . import diagnostics
 from .geometry import proj_matrices, posthoc_triangulation
 from .io_utils import tensor_hash, write_json
 from .metrics import evaluate, path_length
@@ -36,7 +37,7 @@ class Ctx:
                  mem_reset=None, mem_peak=None):
         self.model, self.track, self.eval_batch, self.loaders = model, track, eval_batch, loaders
         self.out_dir, self.log, self.budget, self.device = out_dir, log, budget, device
-        self.scaler_factory = scaler_factory or (lambda: None)
+        self.scaler_factory = scaler_factory or (lambda init_scale=None: None)
         self.archive_checks = archive_checks or {}
         self.selections = selections or {}
         self.arm_e, self.steps, self.n_adapt = arm_e, steps, n_adapt
@@ -97,6 +98,7 @@ def run_a0_b(ctx, ds, b, P, rec):
     rec["arms"]["A0"] = eval_arm(ctx, b, trA, vcA)
     rec["query_hash"]["A0"] = tensor_hash(b["query_points"])
     trB, nrep = posthoc_triangulation(trA, vcA, P)
+    b["_b_tracks"] = trB
     rec["arms"]["B"] = eval_arm(ctx, b, trB, vcA)
     rec["arms"]["B"]["n_replaced"] = nrep
     rec["query_hash"]["B"] = rec["query_hash"]["A0"]
@@ -219,7 +221,10 @@ def run_full(ctx, session, meta):
     return meta["status"]
 
 
-def run_smoke(ctx, meta, smoke_steps=3):
+SCALE_LADDER = (4096.0, 256.0, 16.0, 1.0)
+
+
+def run_smoke(ctx, meta, smoke_steps=12):
     """S0: G1 and G2 on both datasets; A0 and B on all sequences of both datasets (G3, G4 values; full-length
     inference on Panoptic) with the coverage of the step plans; 3 steps of C and D at N = 256 and 1 step at N = 128 on sequence 0 of each dataset."""
     out = dict(datasets={})
@@ -265,8 +270,12 @@ def run_smoke(ctx, meta, smoke_steps=3):
                                     step_s_128=ad128["step_seconds"], peak_mem_gb_128=ad128["peak_mem_gb_adapt"],
                                     loss_curve=ad["loss_curve"], loss_finite=ad["loss_finite"],
                                     weight_l2_diff=ad["weight_l2_diff"], restore_hash_ok=ad["restore_hash_ok"],
-                                    skipped_no_valid=ad["skipped_no_valid"])
+                                    skipped_no_valid=ad["skipped_no_valid"],
+                                    skipped_nonfinite_grad=ad["skipped_nonfinite_grad"],
+                                    updated_steps=ad["updated_steps"], scale_trace=ad["scale_trace"])
             d["timing"] = timing
+            d["scale_probe"] = {k: diagnostics.scale_probe(ctx, b, P, k, SCALE_LADDER) for k in ("C", "D")}
+            d["pool_diagnostic"] = pool_diagnostic(ctx, ds, seqs, recs)
             d["dataset_s"] = time.time() - t0
             write_json(os.path.join(ctx.out_dir, "results_smoke.json"), out)
         out["projection"] = projection(out, meta.get("fetch_s", {}))
@@ -279,6 +288,21 @@ def run_smoke(ctx, meta, smoke_steps=3):
 
 
 N_SEQ = {"dexycb": 10, "panoptic": 6}
+
+
+def pool_diagnostic(ctx, ds, seqs, recs):
+    """DexYCB only: A0 and B on each point class of the drawn queries (smoke diagnostic, not a decision input)."""
+    if ds != "dexycb" or not hasattr(ctx.loaders[ds], "samples"):
+        return None
+    out = []
+    for b in seqs:
+        path = os.path.join(ctx.loaders[ds].samples[b["_index"]]["seq_path"], "tracks_3d.npz")
+        try:
+            out.append(dict(seq=b["seq_name"],
+                            **diagnostics.dexycb_breakdown(ctx.eval_batch, b, path, b["_a0"], b["_b_tracks"])))
+        except Exception as e:  # diagnostic only
+            out.append(dict(seq=b["seq_name"], error=repr(e)))
+    return out
 
 
 def schedule_coverage(b, steps, n_adapt, min_valid=8):
@@ -354,6 +378,17 @@ def projection(smoke, fetch_s):
     rows["choice_total_h"] = rows[choice]["total_h"]
     rows["choice_within_limits"] = rows[choice]["within_limits"]
     return rows
+
+
+DEFAULT_INIT_SCALE = 65536.0
+
+
+def scaler_allowed(addenda_text, init_scale):
+    """The pre-registered GradScaler default (init_scale 65536) needs no addendum; another value needs the line
+    'SCALER: init_scale = <value>' in PREREG_ADDENDA.md."""
+    if float(init_scale) == DEFAULT_INIT_SCALE:
+        return True
+    return any(line.strip() == f"SCALER: init_scale = {init_scale:g}" for line in addenda_text.splitlines())
 
 
 def addendum_allows(addenda_text, steps, n_adapt):

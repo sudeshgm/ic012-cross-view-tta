@@ -48,6 +48,9 @@ class NoScaler:
     def get_scale(self):
         return 1.0
 
+    def unscale_(self, opt):
+        pass
+
 
 def adapt_sequence(model, track, inputs, P, kind, plans, scaler=None, budget=None, log=None):
     """Run len(plans) Adam steps of arm `kind` ('C' or 'D') from the model's current weights.
@@ -60,7 +63,7 @@ def adapt_sequence(model, track, inputs, P, kind, plans, scaler=None, budget=Non
     scaler = scaler or NoScaler()
     model.train()
     opt = torch.optim.Adam(model.parameters(), lr=LR, betas=BETAS, weight_decay=0.0)
-    curve, skipped_no_valid, skipped_nonfinite, step_s = [], 0, 0, []
+    curve, skipped_no_valid, skipped_nonfinite, step_s, scale_trace, updated = [], 0, 0, [], [], []
     for i, plan in enumerate(plans):
         if budget is not None:
             budget.check("adapt_step")
@@ -73,19 +76,25 @@ def adapt_sequence(model, track, inputs, P, kind, plans, scaler=None, budget=Non
         if r["loss"] is None:
             skipped_no_valid += 1
             curve.append(None)
+            updated.append(False)
+            scale_trace.append(scaler.get_scale())
         else:
             curve.append(r["loss"])
             before = scaler.get_scale()
             scaler.step(opt)
             scaler.update()
-            if scaler.get_scale() < before:
-                skipped_nonfinite += 1
+            skipped = scaler.get_scale() < before
+            skipped_nonfinite += int(skipped)
+            updated.append(not skipped)
+            scale_trace.append(scaler.get_scale())
         step_s.append(time.time() - t0)
         if budget is not None:
             budget.record("adapt_step", step_s[-1])
         if log:
-            log(f"{kind} step {i} loss {r['loss']} views {r['n_views']} valid {r['n_valid']} {step_s[-1]:.2f}s")
+            log(f"{kind} step {i} loss {r['loss']} views {r['n_views']} valid {r['n_valid']} "
+                f"updated {updated[-1]} scale {scale_trace[-1]} {step_s[-1]:.2f}s")
     model.eval()
     finite = all(c is None or math.isfinite(c) for c in curve)
     return dict(loss_curve=curve, steps=len(plans), skipped_no_valid=skipped_no_valid,
-                skipped_nonfinite_grad=skipped_nonfinite, loss_finite=finite, step_seconds=step_s)
+                skipped_nonfinite_grad=skipped_nonfinite, updated_steps=int(sum(updated)), scale_trace=scale_trace,
+                loss_finite=finite, step_seconds=step_s)

@@ -163,9 +163,12 @@ def test_smoke_and_projection(tmp_path):
     meta = {"fetch_s": {"dexycb": 100.0, "panoptic": 600.0}}
     assert session.run_smoke(ctx, meta) == "COMPLETE"
     sm = json.load(open(tmp_path / "results_smoke.json"))
-    assert "G3" in sm["datasets"]["dexycb"] and len(sm["datasets"]["dexycb"]["timing"]["C"]["step_s_256"]) == 3
+    assert "G3" in sm["datasets"]["dexycb"] and len(sm["datasets"]["dexycb"]["timing"]["C"]["step_s_256"]) == 12
     assert len(sm["datasets"]["panoptic"]["timing"]["D"]["step_s_128"]) == 1
     assert sm["projection"]["choice"] == "S50_N256"
+    assert len(sm["datasets"]["dexycb"]["scale_probe"]["C"]) == len(session.SCALE_LADDER)
+    t = sm["datasets"]["panoptic"]["timing"]["D"]
+    assert t["updated_steps"] + t["skipped_nonfinite_grad"] + t["skipped_no_valid"] == 12 and len(t["scale_trace"]) == 12
     assert len(sm["datasets"]["panoptic"]["schedule_coverage"]) == 1 and "G4" in sm["datasets"]["panoptic"]
     cov = sm["datasets"]["dexycb"]["schedule_coverage"]
     assert len(cov) == 2 and all(c["steps"] == 2 for c in cov)

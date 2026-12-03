@@ -47,6 +47,8 @@ def main():
     ap.add_argument("--arm-e", action="store_true", help="optional arm E (S1/S2 only; outside the decision rule)")
     ap.add_argument("--steps", type=int, default=session.STEPS, help="S; changed only by a PREREG addendum")
     ap.add_argument("--n-adapt", type=int, default=session.N_ADAPT, help="N; changed only by a PREREG addendum")
+    ap.add_argument("--scaler-init-scale", type=float, default=session.DEFAULT_INIT_SCALE,
+                    help="GradScaler init_scale; non-default only with a 'SCALER: init_scale = <v>' line in the addenda")
     args = ap.parse_args()
 
     T0 = time.time()
@@ -81,6 +83,9 @@ def main():
             addenda = open(os.path.join(REPO, "PREREG_ADDENDA.md")).read()
             if not session.addendum_allows(addenda, args.steps, args.n_adapt):
                 raise RuntimeError("non-default S/N requires a 'REDUCTION: S = .., N = ..' line in PREREG_ADDENDA.md")
+        meta["scaler_init_scale"] = args.scaler_init_scale
+        if not session.scaler_allowed(open(os.path.join(REPO, "PREREG_ADDENDA.md")).read(), args.scaler_init_scale):
+            raise RuntimeError("non-default --scaler-init-scale requires a 'SCALER: init_scale = <value>' line in PREREG_ADDENDA.md")
         sh(f"{sys.executable} -m pip install -q mediapy imageio einops huggingface_hub" + (" gdown" if args.arm_e else ""))
 
         # code pins
@@ -195,7 +200,8 @@ def main():
 
         ctx = session.Ctx(model=model, track=Tracker(model, "cuda", amp=True), eval_batch=eval_batch, loaders=loaders,
                           out_dir=args.out, log=log, budget=Budget(cap_h * 3600, t0=T0), device="cuda",
-                          scaler_factory=lambda: torch.amp.GradScaler("cuda"),
+                          scaler_factory=lambda init_scale=None: torch.amp.GradScaler(
+                              "cuda", init_scale=args.scaler_init_scale if init_scale is None else init_scale),
                           archive_checks={ds: meta["archives"][ds] for ds in roots}, selections=selections, arm_e=arm_e,
                           steps=args.steps, n_adapt=args.n_adapt, mem_reset=mem_reset, mem_peak=mem_peak)
         if args.session == "S0":
