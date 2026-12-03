@@ -1,3 +1,5 @@
+**Status (addendum A2, 3 Dec 2026): sessions S1 and S2 are not to be run. Gate G3 on DexYCB is pre-determined to fail; the outcome is INCONCLUSIVE (invalid). The specs below are kept as a record.**
+
 # GPU job specifications
 
 Three sessions, run in this order, each a single command of `scripts/gpu_ic012.py` at a pinned commit of this repository. Free T4 compute only.
