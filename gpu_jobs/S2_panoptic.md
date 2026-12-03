@@ -8,8 +8,8 @@ export WORK=/path/to/scratch/ic012_work      # large scratch disk, see disk need
 export OUT=/path/to/outputs/ic012_out_S2      # empty; only this is copied back
 git clone "$REPO_URL" ic012_repo   # REPO_URL: the public repository that holds this file
 cd ic012_repo
-git checkout 24a22cdddbe971174ce65666a204fcedb6a37544
-git rev-parse HEAD                            # must print 24a22cdddbe971174ce65666a204fcedb6a37544
+git checkout 20bd180218faf08eab7a2951e8424ff03ec2af9e
+git rev-parse HEAD                            # must print 20bd180218faf08eab7a2951e8424ff03ec2af9e
 nvidia-smi --query-gpu=name,memory.total --format=csv
 df -h "$(dirname "$WORK")"
 ```
@@ -17,7 +17,7 @@ df -h "$(dirname "$WORK")"
 ## Pins (verified by the script; a mismatch stops it)
 | Item | Pin |
 |---|---|
-| This repository | `24a22cdddbe971174ce65666a204fcedb6a37544` |
+| This repository | `20bd180218faf08eab7a2951e8424ff03ec2af9e` |
 | MV-TAP code (loaders, view samplers, `eval_batch`) | github.com/cvlab-kaist/MV-TAP `b248aea43dd04c79679563abb44bb6bd914e1224` |
 | CoTracker3 code | github.com/facebookresearch/co-tracker `82e02e8029753ad4ef13cf06be7f4fc5facdda4d` (torch.hub, local checkout) |
 | CoTracker3 weights | Hugging Face `facebook/cotracker3` revision `bf55ea50d4390e1820a267f131cd6587240fb2c5`, `scaled_offline.pth` (SHA-256 recorded) |
